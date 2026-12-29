@@ -1,5 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The screen's animations: they stay inside the band, the sine is a sine, the fire burns with fuel and dies without. */
+#ifndef M_PI
+#define M_PI 3.14159265358979323846 /* strict C99 on Linux does not have it */
+#endif
+
 #include "check.h"
 #include "ui/viz.h"
 #include <math.h>
