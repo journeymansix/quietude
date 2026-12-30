@@ -10,7 +10,7 @@
  *   PRESETS  texture: none, rain, sea, wind, fan, fire, stream, womb, train, crickets, thunder (mixed in with the noise)
  *   ALGORITHM how much texture: 0 .. 100 (a click is 5)
  *   OCT- OCT+ womb and train only: the heartbeat or the wheels slower / faster, 100 % (as designed) down to 40 % by 10; each
- *            of the two keeps its own
+ *            of the two keeps its own; a button is dark where it can go no further
  *   KEYS     the first eight white keys (F3 .. F4) play scenes: the factory's, or the user's after SEL
  *   SEL      switches between the factory's and the user's scenes
  *   SAVE     then a scene key: store the present sound in that user slot
@@ -333,7 +333,7 @@ static ripple_t ripples[RIPPLES];
 static uint8_t fly_life[FLIES], flash, ring_age[3], pole_off, far_off;
 static int16_t br_x[5], sea_cache[3 * VIZ_COLS];
 static uint32_t womb_ms, womb_at; /* where the drawn heart is in its beat, and when that was */
-static uint8_t womb_first;
+static uint8_t womb_first, train_rest[3]; /* the parts of a pixel the train's three layers still owe */
 
 /* a line in animation coordinates, its ends held inside the band */
 static void vline(int x0, int y0, int x1, int y1, uint16_t c) {
@@ -589,7 +589,7 @@ static void anim_womb(int big) {
 
 /* TRAIN: a night ride: far lights, telegraph poles with their wires, and the sleepers under the rails, each at its own speed */
 static void anim_train(int amt, int big) {
-  int step = ((4 + amt / 12) * TEX_PACE_PCT(pace_now()) + 50) / 100, yr1 = viz_h * 7 / 10, yr2 = viz_h * 9 / 10, yp = viz_h / 8, th = yr2 - yr1 + 6;
+  int step = 4 + amt / 12, pct = TEX_PACE_PCT(pace_now()), yr1 = viz_h * 7 / 10, yr2 = viz_h * 9 / 10, yp = viz_h / 8, th = yr2 - yr1 + 6;
   (void)big;
   for (int k = 0; k < 4; k++) {
     vrect(far_off + k * 80, viz_h * 5 / 12, 3, 3, BLACK);
@@ -600,9 +600,9 @@ static void anim_train(int amt, int big) {
   for (int k = 0; k < 6; k++) {
     vrect(train_off + k * 48, yr1 - 3, 10, th, BLACK);
   }
-  far_off = (uint8_t)((far_off + 80 - (step + 2) / 3 % 80) % 80);
-  pole_off = (uint8_t)((pole_off + 96 - step * 6 / 10 % 96) % 96);
-  train_off = (uint8_t)((train_off + 48 - step) % 48);
+  far_off = (uint8_t)((far_off + 80 - viz_scroll(&train_rest[0], (step + 2) / 3, pct) % 80) % 80);
+  pole_off = (uint8_t)((pole_off + 96 - viz_scroll(&train_rest[1], step * 6 / 10, pct) % 96) % 96);
+  train_off = (uint8_t)((train_off + 48 - viz_scroll(&train_rest[2], step, pct)) % 48);
   for (int k = 0; k < 4; k++) {
     vrect(far_off + k * 80, viz_h * 5 / 12, 3, 3, RGB(235, 200, 110));
   }
@@ -1203,9 +1203,12 @@ void loop(void) {
     uint8_t *pace = pace_of(saved.texture);
     int slower = btn_p(BTN_OCT_DOWN), faster = btn_p(BTN_OCT_UP);
     if (pace && (slower || faster)) { /* at either end the toast still says where it is */
-      *pace = (uint8_t)clamp_int(*pace + slower - faster, 0, TEX_PACES - 1);
+      uint8_t next = (uint8_t)clamp_int(*pace + slower - faster, 0, TEX_PACES - 1);
+      if (next != *pace) { /* nothing changed: nothing to write to the flash */
+        *pace = next;
+        dirty = 1, changed_at = now;
+      }
       toast(T_PACE, now);
-      dirty = 1, changed_at = now;
     }
   }
   {
@@ -1244,6 +1247,9 @@ void loop(void) {
         saved.texture = sc->texture, saved.tex_amt = sc->tex_amt, saved.tone = sc->tone;
         if (pace_of(saved.texture)) {
           *pace_of(saved.texture) = sc->pace;
+        }
+        if (toast_ctl == T_PACE) {
+          toast_ctl = T_NONE; /* it was about the texture that is leaving */
         }
         dirty = 1, changed_at = now;
         drawn_sleep = -99; /* the texture row */
@@ -1299,7 +1305,7 @@ void loop(void) {
     static int8_t bg_was = -1;
     int blink = (now >> 9) & 1, fast = (now >> 7) & 1, dark = night.on && !bright.on && !night_lit(&night, now); /* night mode: dark, but lit with the screen while a touch wakes it */
     for (int b = 0; b < BTN_COUNT; b++) {
-      int on = b == BTN_PLAY ? (play || blink) : b == BTN_SAVE ? (!save_armed || fast) : b == BTN_REC ? (!lock.on || blink) : b == BTN_FX || b == BTN_ARP || b == BTN_SEL || b == BTN_HOME || b == BTN_GLO || b == BTN_EDIT || ((b == BTN_OCT_DOWN || b == BTN_OCT_UP) && texture_has_pace(saved.texture));
+      int on = b == BTN_PLAY ? (play || blink) : b == BTN_SAVE ? (!save_armed || fast) : b == BTN_REC ? (!lock.on || blink) : b == BTN_FX || b == BTN_ARP || b == BTN_SEL || b == BTN_HOME || b == BTN_GLO || b == BTN_EDIT || (texture_has_pace(saved.texture) && ((b == BTN_OCT_DOWN && pace_now() < TEX_PACES - 1) || (b == BTN_OCT_UP && pace_now() > 0)));
       led_button(b, bright.on || (!dark && on));
     }
     if (bright.on) {

@@ -74,6 +74,7 @@ void engine_render(engine_t *e, const engine_params_t *p, int32_t *out, uint32_t
     e->tex_amt = engine_approach(e->tex_amt, amt_t, 12); /* 93 ms */
     if (e->tex_amt == 0 && e->tex_kind != want) {
       e->tex_kind = want;
+      texture_start(&e->tex, want, p->pace);
     }
     e->tone_q10 = engine_approach(e->tone_q10, tone_t, 11); /* 46 ms */
 

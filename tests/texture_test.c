@@ -244,25 +244,58 @@ static void measure_paces(void) {
     /* a pace turned in the middle of a cycle: that cycle ends when it was going to, and the level glides */
     texture_t t;
     texture_init(&t, 99);
-    uint32_t cycle = t.cycle;
     int32_t g = t.pace_g, worst = 0;
     int cut = 0;
     for (long i = 0; i < 40L * FS; i++) {
+      uint32_t next = t.beat + 1, cycle = t.cycle;
       if (i % 7919 == 0) texture_set_pace(&t, (int32_t)((i / 7919 * 5) % TEX_PACES));
       int32_t l, r;
       texture_frame(&t, k, &l, &r);
-      if (t.cycle != cycle && t.beat != 0) cut++;
-      cycle = t.cycle;
+      if (next < cycle ? (t.beat != next || t.cycle != cycle) : t.beat != 0) cut++;
       if (abs(t.pace_g - g) > worst) worst = abs(t.pace_g - g);
       g = t.pace_g;
     }
-    CHECK(cut == 0, "%s: a new pace cut %d cycles", NAME[k], cut);
+    CHECK(cut == 0, "%s: %d samples off the beat the cycle was going to have", NAME[k], cut);
     CHECK(worst <= 8, "%s: the level jumps by %d of 32768 in a sample", NAME[k], (int)worst);
     texture_set_pace(&t, -3);
     CHECK(t.pace == 0, "pace -3 is not held to 0");
     texture_set_pace(&t, 99);
     CHECK(t.pace == TEX_PACES - 1, "pace 99 is not held to the slowest");
   }
+}
+
+/* Switching between textures in the engine: whatever the outgoing one was doing, and whenever it is turned, the first beat
+ * of womb and train comes soon and its cycle is at its own pace; the others are left with no pace gain. */
+static void measure_switches(void) {
+  static const int FROM[3] = {TEX_TRAIN, TEX_WOMB, TEX_RAIN};
+  double late = 0;
+  for (int f = 0; f < 3; f++) {
+    for (int w = 0; w < 2; w++) {
+      int to = w ? TEX_TRAIN : TEX_WOMB;
+      if (to == FROM[f]) continue;
+      for (int at = 0; at < 24; at++) { /* 24 places in the outgoing cycle, 0.1 s apart */
+        engine_t e;
+        engine_init(&e, 4242);
+        engine_params_t p = {NOISE_COLOUR_PINK, 32768, 32768, FROM[f], 32768, 0, TEX_PACES - 1};
+        int32_t out[2];
+        for (long i = 0; i < 3L * FS + at * 4410L; i++) out[0] = out[1] = 0, engine_render(&e, &p, out, 1);
+        p.texture = to, p.pace = 0;
+        long since = -1;
+        for (long i = 0; i < 4L * FS && !(since > 100 && e.tex.beat == 0); i++) {
+          out[0] = out[1] = 0;
+          engine_render(&e, &p, out, 1);
+          if (e.tex_kind == to) since++;
+        }
+        if ((double)since / FS > late) late = (double)since / FS;
+        CHECK(e.tex.beat == 0 && since < FS / 5, "%s after %s: the first beat after %.2f s", NAME[to], NAME[FROM[f]], (double)since / FS);
+        CHECK(e.tex.stretch == 256 && e.tex.cycle >= 35000 && e.tex.cycle < 45000, "%s after %s: the first cycle is %u samples, not at its own pace", NAME[to], NAME[FROM[f]], (unsigned)e.tex.cycle);
+        p.texture = TEX_RAIN;
+        for (long i = 0; i < 2L * FS; i++) out[0] = out[1] = 0, engine_render(&e, &p, out, 1);
+        CHECK(e.tex.pace_g == 32768, "rain after %s keeps a pace gain of %d", NAME[to], (int)e.tex.pace_g);
+      }
+    }
+  }
+  printf("  after a switch the first beat comes within %.2f s\n", late);
 }
 
 int main(int argc, char **argv) {
@@ -330,5 +363,6 @@ int main(int argc, char **argv) {
     measure_engine_mix(k, 0);
   }
   measure_paces();
+  measure_switches();
   return checks_report("texture_test");
 }

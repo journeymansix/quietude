@@ -41,6 +41,8 @@ typedef struct {
 
 void texture_init(texture_t *t, uint32_t seed);
 void texture_set_pace(texture_t *t, int32_t pace); /* out of range is held to the nearest step */
+/* `kind` is about to sound, from silence, at this pace: womb and train begin on a fresh cycle, whatever sounded before */
+void texture_start(texture_t *t, int kind, int32_t pace);
 int texture_has_pace(int kind);                    /* 1 for womb and train */
 
 /* One stereo frame of texture `kind` (TEX_RAIN .. TEX_THUNDER), Q8, RMS about NOISE_RMS. */

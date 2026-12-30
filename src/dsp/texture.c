@@ -19,6 +19,15 @@ int texture_has_pace(int kind) { return kind == TEX_WOMB || kind == TEX_TRAIN; }
 
 void texture_set_pace(texture_t *t, int32_t pace) { t->pace = pace < 0 ? 0 : pace >= TEX_PACES ? TEX_PACES - 1 : pace; }
 
+void texture_start(texture_t *t, int kind, int32_t pace) {
+  texture_set_pace(t, pace);
+  if (texture_has_pace(kind)) {
+    t->beat = 0, t->cycle = 4410; /* the first beat after 0.1 s, when the texture has faded in enough to hear it */
+    t->thump = t->thump_env = t->thump_dc = 0;
+    t->pace_g = texture_pace_gain[kind == TEX_TRAIN][t->pace]; /* nothing sounds yet: no glide needed */
+  }
+}
+
 /* A one-pole low-pass on a Q8 state: a is Q15, 32768 passes everything. */
 static int32_t lp(int32_t *s, int32_t x, int32_t a) {
   *s += MUL15(x - *s, a);
@@ -245,8 +254,16 @@ void texture_frame(texture_t *t, int kind, int32_t *l, int32_t *r) {
     return;
   }
   texture_raw(t, kind, l, r);
-  int32_t d = (texture_has_pace(kind) ? texture_pace_gain[kind == TEX_TRAIN][t->pace] : 32768) - t->pace_g;
+  *l = MUL15(*l, texture_gain[kind]);
+  *r = MUL15(*r, texture_gain[kind]);
+  if (!texture_has_pace(kind)) {
+    t->pace_g = 32768;
+    return;
+  }
+  int32_t d = texture_pace_gain[kind == TEX_TRAIN][t->pace] - t->pace_g;
   t->pace_g += (d >> 12) + (d > 0 && d < 4096); /* at least 1 a sample, so it arrives: under 0.1 s, no click */
-  *l = MUL15(MUL15(*l, texture_gain[kind]), t->pace_g);
-  *r = MUL15(MUL15(*r, texture_gain[kind]), t->pace_g);
+  if (t->pace_g != 32768) {
+    *l = MUL15(*l, t->pace_g);
+    *r = MUL15(*r, t->pace_g);
+  }
 }
